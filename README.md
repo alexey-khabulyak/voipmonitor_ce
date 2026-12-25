@@ -4,6 +4,10 @@ A free, independent web interface for VoIPmonitor. Search call detail records (C
 
 **No commercial GUI license, activation key or subscription is required.** Community Edition imposes no license-based limit on concurrent calls. It uses the VoIPmonitor sensor, MySQL and the sensor's Manager API. This repository provides the Web UI and its server API. Manage packet capture, SIP routing, sensor services and firewall rules separately.
 
+![VoIPmonitor dashboard showing call volume, SIP responses, RTP quality and timing percentiles](docs/screenshots/dashboard.png)
+
+*Dashboard showing 24 hours of simulated call traffic. All IP addresses are examples.*
+
 ## Before you install the Web UI
 
 **Install and start the [VoIPmonitor sensor](https://www.voipmonitor.org/download) first.** Configure it to use MySQL 8 and wait for it to create its tables. Only then install the Web UI and connect it to the **same database**. The Web UI installer cannot initialize an empty database.
