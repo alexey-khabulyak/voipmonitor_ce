@@ -1,0 +1,27 @@
+[Unit]
+Description=VoIPmonitor Community Edition
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=voipui
+Group=voipui
+WorkingDirectory=/opt/voipmonitor-ce/current
+Environment=NODE_ENV=production
+Environment=NITRO_HOST=0.0.0.0
+Environment=NITRO_PORT=3100
+# Configure NUXT_SITE_HOST and NUXT_TRUSTED_PROXY in database.env.
+EnvironmentFile=/etc/voipmonitor-ce/database.env
+ExecStart=/usr/bin/node server/index.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,28 @@
+name: voipmonitor-ce
+services:
+  webui:
+    image: voipmonitor-ce:local
+    pull_policy: never
+    build:
+      context: .
+      target: runtime
+    network_mode: host
+    init: true
+    restart: unless-stopped
+    read_only: true
+    environment:
+      CREDENTIALS_DIRECTORY: /etc/voipmonitor-ce
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    group_add:
+      - "${VOIPUI_GID:-10001}"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777
+    volumes:
+      - type: bind
+        source: ${VOIPUI_CONFIG_DIR:-/etc/voipmonitor-ce}
+        target: /etc/voipmonitor-ce
+        read_only: true
+        bind:
+          create_host_path: false
