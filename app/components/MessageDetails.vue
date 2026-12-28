@@ -11,7 +11,7 @@ const emit=defineEmits<{close:[]}>()
 const { t }=useUiLanguage()
 const { formatTime, formatSensorTime,zoneLabel } = useTimeZone()
 const key={id:props.row.id,time:props.row.time,method:props.row.method}
-type Packet=Pick<SipMessage,'headers'|'time'|'from'|'to'|'transport'>
+type Packet=Pick<SipMessage,'headers'|'body'|'time'|'from'|'to'|'transport'>
 const packets=shallowRef<Packet[]>([])
 const loading=ref('')
 const error=ref('')
@@ -71,21 +71,21 @@ async function read(format:'headers'|'pcap') {
       <dt>{{ t('Размер тела, байт') }}</dt><dd>{{ row.bytes??'—' }}</dd>
     </dl>
     <p v-if="masked">{{ t('При маскировании номеров заголовки SIP и PCAP недоступны.') }}</p>
-    <p v-else-if="row.capture && (!identity || !canReadMessageFile(identity,row.method))">{{ t('Нет доступа к заголовкам и PCAP сообщения.') }}</p>
+    <p v-else-if="row.capture && (!identity || !canReadMessageFile(identity,row.method))">{{ t('Нет доступа к пакетам SIP и файлу PCAP.') }}</p>
     <template v-else-if="row.capture">
       <div class="actions">
-        <button class="action" :disabled="!!loading" @click="read('headers')"><FileText :size="14"/>{{ t('Заголовки SIP') }}</button>
+        <button class="action" :disabled="!!loading" @click="read('headers')"><FileText :size="14"/>{{ t('Пакеты SIP') }}</button>
         <button v-if="can('pcap')" class="action" :disabled="!!loading" @click="read('pcap')"><Download :size="14"/>{{ t('Скачать PCAP') }}</button>
         <span v-if="loading" role="status">{{ t('Загрузка…') }}</span>
       </div>
-      <p class="warning">{{ t('PCAP может содержать SIP Digest и текст сообщений. В просмотре они скрыты.') }}</p>
+      <p class="warning">{{ t('Пакеты SIP и PCAP могут содержать данные авторизации и текст сообщений.') }}</p>
     </template>
     <p v-else>{{ t('Для этой записи PCAP недоступен.') }}</p>
     <p v-if="error" class="failed" role="alert">{{ t(error) }}</p>
     <details v-for="(packet,i) in packets" :key="i" :open="i===0">
       <summary>{{ formatTime(packet.time/1000) }}.{{ String(packet.time%1000000).padStart(6,'0') }} · {{ packet.transport }} ·
         {{ packet.from }} → {{ packet.to }} · {{ packet.headers.split('\n')[0] }}</summary>
-      <pre>{{ packet.headers.replaceAll('[redacted]',t('[скрыто]')) }}</pre>
+      <pre>{{ packet.headers }}<template v-if="packet.body">{{ '\n\n'+packet.body }}</template></pre>
     </details>
   </Dialog>
 </template>

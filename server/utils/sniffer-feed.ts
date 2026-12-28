@@ -36,7 +36,7 @@ export function sniffPacket(data:Buffer, since:number, options:CaptureOptions, a
   if (mask && options.number) return []
   const record = captureRecord(data,since,options)
   if (!record) return []
-  const flow = parseSipCapture(record.pcap,false,'en',!!policy)
+  const flow = parseSipCapture(record.pcap,{strict:!!policy})
   const rows:CaptureRow[] = []
   if (policy) {
     // PCAP contains the original frame. No part of a mixed TCP segment may be released.

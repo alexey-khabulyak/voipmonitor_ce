@@ -155,7 +155,7 @@ export async function sendCallFile(event: H3Event, kind: 'fax' | 'audio' | 'audi
       if (code !== 0 && code !== 4) throw new Error('SIP export interrupted')
       const data=Buffer.concat(blocks)
       if(!sipOnly) {
-        const result = parseSipCapture(data, code === 4, getHeader(event, 'x-ui-language') === 'en' ? 'en' : 'ru',false,true)
+        const result = parseSipCapture(data, { partial: code === 4, diagram: true })
         if (!result) throw createError({ statusCode: 422, statusMessage: 'Invalid SIP capture' })
         if (identity?.provider === 'voipmonitor' && !identity.numberMask && !identity.nativeActions?.simpleCdr) {
           const endpoints = new Set(result.messages.flatMap(m => [m.from,m.to]))

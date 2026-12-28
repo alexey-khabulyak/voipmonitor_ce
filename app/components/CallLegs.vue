@@ -7,7 +7,7 @@ import type { CallRecord } from '~/utils/cdr'
 
 type Related = InternalApi['/api/calls/:id/legs']['get']
 const props = defineProps<{ call: CallRecord, viewHash: string }>()
-const { language, t } = useUiLanguage()
+const { t } = useUiLanguage()
 const { can, identity } = useAccess()
 const masked = !!identity.value?.numberMask
 const canCompare = !masked && can('sip')
@@ -59,7 +59,6 @@ async function compare() {
     const leg = number(row)
     try {
       const flow = await $fetch<SipFlow>('/api/calls/' + row.ID + '/sip', {
-        headers: { 'x-ui-language': language.value },
         query: { date: row.calldate }, signal, retry: 0,
       })
       if (flow.messages.length) flows.push({ leg, flow })

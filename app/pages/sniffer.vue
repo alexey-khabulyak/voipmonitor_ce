@@ -59,7 +59,6 @@ const visible = computed(()=>{
     return values.some(s=>s.toLowerCase().includes(term))
   })
 })
-const display = (value:string)=>value.replaceAll('[redacted]',t('[скрыто]'))
 function color(id:string) {
   let hash=0
   for (const c of id) hash=(hash*31+c.charCodeAt(0))|0
@@ -270,13 +269,13 @@ onBeforeUnmount(()=>{ window.removeEventListener('pagehide',leave); leave() })
             </tr>
             <tr v-if="!row.masked && opened.has(row)" class="detail"><td colspan="7">
               <strong v-if="row.truncated" class="warning">{{ t('Обрезано') }}</strong>
-              <pre>{{ display(row.headers) }}<template v-if="row.body">{{ '\n\n'+display(row.body) }}</template></pre>
+              <pre>{{ row.headers }}<template v-if="row.body">{{ '\n\n'+row.body }}</template></pre>
             </td></tr>
           </template>
         </tbody>
       </table>
     </div>
-    <footer class="vm-bar">{{ t('Источник оценён по кадру.') }} {{ t('До 500 сообщений.') }} {{ t('Новый захват очистит список.') }} {{ t(masked ? 'Заголовки, содержимое SIP и PCAP недоступны. Исходные пакеты могут оставаться в двоичном журнале БД.' : 'Скрыты авторизация и содержимое MESSAGE. Исходные пакеты могут оставаться в двоичном журнале БД.') }}</footer>
+    <footer class="vm-bar">{{ t('Источник оценён по кадру.') }} {{ t('До 500 сообщений.') }} {{ t('Новый захват очистит список.') }} {{ t(masked ? 'Заголовки, содержимое SIP и PCAP недоступны. Исходные пакеты могут оставаться в двоичном журнале БД.' : 'В пакетах видны данные авторизации и текст MESSAGE. Исходные пакеты могут оставаться в двоичном журнале БД.') }}</footer>
   </main>
 </template>
 

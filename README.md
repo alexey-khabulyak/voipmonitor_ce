@@ -253,6 +253,12 @@ When upgrading an earlier Community Edition installation, stop and disable the p
 
 Live Sniffer is optional. Reserve one or two unused IDs in `VOIPUI_SNIFFER_UIDS`. Never reuse a legacy GUI user's ID. Starting a capture can create and clear the corresponding `livepacket_<UID>` table. Restrict its database grants to the reserved tables.
 
+## Inspect SIP packets
+
+Select a packet in **CDR → SIP Flow**, expand a row in **Live Sniffer** or **PCAP import**, or open **SIP packets** in a SIP message record. The viewer shows captured headers and bodies without redaction, including `P-Access-Network-Info`, custom headers, authentication data, DTMF in SIP INFO, SDP keys and MESSAGE text. Existing captures work without reprocessing.
+
+Grant packet access only to trusted users. Number masking and user and group restrictions still apply. Shared call diagrams omit packet contents. Truncated captures can only show the data the sensor saved.
+
 ## Run behind HTTPS
 
 Deploy the entire `.output` directory, including the media worker. Adapt the [systemd unit](ops/voipmonitor-ce.service) and [nginx configuration](ops/nginx/voipmonitor.conf) to your host. Replace the example hostname, origin pattern, certificate paths and client network. Keep the backend accessible only to your proxy.

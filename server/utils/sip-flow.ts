@@ -1,4 +1,3 @@
-import { translate, type UiLanguage } from '../../shared/i18n.ts'
 import { createHash } from 'node:crypto'
 import { frameData } from '../../shared/sipFrame.ts'
 export { frameData } from '../../shared/sipFrame.ts'
@@ -6,24 +5,6 @@ import type { SipFlow, SipMessage } from '../../shared/sipFlow.ts'
 
 export const maxSipBytes = 8 * 1024 * 1024
 const maxMessages = 2000
-const visibleHeaders = new Set([
-  'via','v','route','record-route','from','f','to','t','contact','m','call-id','i','cseq',
-  'max-forwards','content-length','l','content-type','c','allow','supported','k','require',
-  'expires','min-expires','user-agent','server','accept','session-expires','min-se','reason',
-  'refer-to','referred-by','replaces','retry-after','rseq','rack','event','subscription-state',
-])
-
-// Avoid forwarding credentials in SIP URIs (including request lines) or URI header parameters.
-function safeLine(line: string) {
-  // Consume each URI candidate once, including when it has no userinfo.
-  // The user part may carry its own parameters before the password.
-  // Never search for the same trailing @ again from each embedded scheme.
-  return line.replace(/sips?:[^@\s<>]*@?/gi, uri =>
-    uri.endsWith('@') ? uri.replace(/^(sips?:[^:@]*):.*$/i, '$1:***@') : uri)
-    .replace(/\?[^\s<>]*/g, '?***')
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ')
-}
-
 export function sipUser(headers: string, to: boolean, required = false) {
   const name = to ? /^(?:to|t)\s*:/i : /^(?:from|f)\s*:/i
   const lines = headers.split('\n').filter(line => name.test(line))
@@ -49,25 +30,17 @@ export function sipParties(packet: SipMessage) {
   return { caller, called }
 }
 
-function safeSdp(body: string, hidden: string) {
-  return body.split(/\r?\n/).filter(Boolean).map(line => {
-    if (/^(?:[vostcbm]=|a=(?:rtpmap:|fmtp:|rtcp:|ptime:|maxptime:|mid:|group:|candidate:|setup:|fingerprint:|sendrecv$|recvonly$|sendonly$|inactive$|rtcp-mux$))/i.test(line))
-      return safeLine(line)
-    return hidden
-  }).join('\n')
-}
-
-function decode(bytes: Buffer, transport: SipMessage['transport'], hidden: string, strict: boolean) {
+function decode(bytes: Buffer, transport: SipMessage['transport'], strict: boolean) {
   const end = bytes.indexOf('\r\n\r\n')
   if (end < 0) return
-  const lines = bytes.toString('utf8', 0, end).split('\r\n')
-  // A stray line break would carry the next header past the allowlist.
+  const headers = bytes.toString('utf8', 0, end)
+  const lines = headers.split('\r\n')
+  // Reject ambiguous header boundaries before matching transaction fields.
   if (lines.some(line => /[\r\n\u0085\u2028\u2029]/.test(line))) return
   const start = lines.shift()!
   const request = /^([A-Z][A-Z0-9._+-]{0,31}) \S+ SIP\/2\.0$/.exec(start)
   const response = /^SIP\/2\.0 ([1-6]\d\d)(?: +(.*))?$/.exec(start)
   if (!request && !response) return
-  const headers = [safeLine(start)]
   let cseq: string | null = null
   let method = request?.[1] ?? ''
   let type: string | undefined
@@ -75,7 +48,7 @@ function decode(bytes: Buffer, transport: SipMessage['transport'], hidden: strin
   let ambiguous = false
   for (const line of lines) {
     if (strict && (/^[ \t]/.test(line) || /[\u0000-\u0008\u000a-\u001f\u007f]/.test(line))) return
-    // Drop continuations rather than accidentally exposing a folded secret.
+    // Keep continuations in the packet text, but never interpret them as separate fields.
     if (/^[ \t]/.test(line)) continue
     const colon = line.indexOf(':')
     if (colon < 1) continue
@@ -96,8 +69,6 @@ function decode(bytes: Buffer, transport: SipMessage['transport'], hidden: strin
       if (length !== undefined || !/^\d{1,9}$/.test(value)) return
       length = Number(value)
     }
-    if (visibleHeaders.has(name)) headers.push(safeLine(line))
-    else if (/^[a-z0-9._-]{1,80}$/.test(name)) headers.push(line.slice(0, colon) + ': ' + hidden)
   }
   if (transport === 'TCP' && length == null) return
   const size = end + 4 + (length ?? bytes.length - end - 4)
@@ -106,14 +77,12 @@ function decode(bytes: Buffer, transport: SipMessage['transport'], hidden: strin
   // SDP accepts LF and CRLF, never a bare CR or a Unicode line separator.
   if (sdp && /\r(?!\n)|[\u0085\u2028\u2029]/.test(body)) return
   const code = response ? Number(response[1]) : null
-  const label = response ? safeLine(start.slice(8)).trim() : method
-  return { size, message: { code, method, label, cseq, headers: headers.join('\n'), sdp,
-    body: !body ? '' : sdp ? safeSdp(body, hidden) : hidden, truncated: size > bytes.length } }
+  const label = response ? start.slice(8).trim() : method
+  return { size, message: { code, method, label, cseq, headers, sdp, body, truncated: size > bytes.length } }
 }
 
-// Diagram only. No raw text, URI, reason phrase or arbitrary method names
-// are retained when the SIP header delimiter is ambiguous.
-function redactedSip(bytes:Buffer,hidden:string) {
+// Diagram only. Show malformed header text without trusting it for transaction matching.
+function incompleteSip(bytes:Buffer) {
   const end=bytes.indexOf('\r\n\r\n')
   const head=bytes.toString('utf8',0,end<0?bytes.length:end)
   if(!/\r(?!\n)|(?<!\r)\n/.test(head)) return
@@ -122,21 +91,21 @@ function redactedSip(bytes:Buffer,hidden:string) {
   const request=/^(INVITE|ACK|BYE|PRACK|UPDATE|CANCEL|INFO|REFER|NOTIFY|OPTIONS|REGISTER|MESSAGE|SUBSCRIBE|PUBLISH) \S+ SIP\/2\.0$/.exec(start)
   if(!response && !request) return
   return {size:bytes.length,message:{code:response?Number(response[1]):null,method:request?.[1]??'',
-    label:response?.[1]??request![1]!,cseq:null,headers:hidden,sdp:false,body:hidden,truncated:true}}
+    label:response?.[1]??request![1]!,cseq:null,headers:head,sdp:false,body:'',truncated:true}}
 }
 
 // A SIP spool can itself contain media on sensors with mixed captures.
 // A restricted download must be verifiable in full before sending its first byte.
 export function isSipOnlyCapture(data:Buffer) {
   if(data.length>maxSipBytes) return false
-  const flow=parseSipCapture(data,false,'en',true)
+  const flow=parseSipCapture(data,{strict:true})
   return !!flow?.messages.length && !flow.skipped && !flow.partial && !flow.limited
 }
 
 // Expect little-endian Ethernet PCAP. Keep complete messages preceding
 // a corrupt tail, but explicitly flag omissions. No raw frame is sent to the UI.
-export function parseSipCapture(data: Buffer, partial = false, language: UiLanguage = 'ru', strict = false, diagram = false): SipFlow | null {
-  const hidden = translate(language, '[скрыто]')
+type ParseOptions = { partial?: boolean, strict?: boolean, diagram?: boolean }
+export function parseSipCapture(data: Buffer, { partial = false, strict = false, diagram = false }: ParseOptions = {}): SipFlow | null {
   if (data.length < 24 || data.readUInt32LE(0) !== 0xa1b2c3d4 || data.readUInt32LE(20) !== 1
     || data.readUInt16LE(4) !== 2 || data.readUInt16LE(6) !== 4) return null
   const rows: { message: SipMessage, hash: string }[] = []
@@ -181,7 +150,7 @@ export function parseSipCapture(data: Buffer, partial = false, language: UiLangu
     while (bytes.length) {
       if (bytes[0] === 13 && bytes[1] === 10) { bytes = bytes.subarray(2); continue }
       if (rows.length >= maxMessages) { limited = true; break capture }
-      const result = decode(bytes, transport, hidden, strict) ?? (diagram && !strict ? redactedSip(bytes,hidden) : undefined)
+      const result = decode(bytes, transport, strict) ?? (diagram && !strict ? incompleteSip(bytes) : undefined)
       // Keep at most one contiguous prefix per direction. Restricted file
       // validation still requires each individual frame to be self-contained.
       if(stream && !frame.truncated && !(frame.flags&5) && ((result?.message.truncated && result.size>bytes.length) ||

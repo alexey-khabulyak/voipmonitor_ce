@@ -93,7 +93,7 @@ function toggle(id: number) {
         <h2>{{ t('Выберите или перетащите файл PCAP') }}</h2>
         <p>{{ t('Классический PCAP 2.4 без сжатия, до 32 МиБ и 100 000 пакетов.') }}</p>
         <p>{{ t('Файл остаётся в браузере. Записи в CDR не создаются.') }}</p>
-        <p>{{ t('PCAP может содержать персональные данные. В просмотре SIP видны только выбранные заголовки.') }}</p>
+        <p>{{ t('В пакетах SIP видны все заголовки и содержимое, включая персональные данные.') }}</p>
       </div>
     </div>
     <template v-if="packets.length">
@@ -144,7 +144,7 @@ function toggle(id: number) {
                 <td colspan="7">
                   <div>{{ formatTime(p.ms, true) }}.{{ p.fraction }} {{ zoneLabel }} · {{ t('Захвачено / на линии, байт') }} {{ p.captured }} / {{ p.wire }}</div>
                   <div>{{ p.transport || p.protocol }} · {{ p.source || '—' }} → {{ p.destination || '—' }}</div>
-                  <pre v-if="p.headers || p.description">{{ p.headers || p.description }}</pre>
+                  <pre v-if="p.sipText || p.description">{{ p.sipText || p.description }}</pre>
                 </td>
               </tr>
             </template>

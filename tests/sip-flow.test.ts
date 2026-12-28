@@ -42,14 +42,13 @@ test('SIP-only PCAP rejects mixed media, fragments and a corrupt tail before dow
   assert.equal(isSipOnlyCapture(header),false)
 })
 
-test('CDR diagram keeps only a redacted status or method for ambiguous line breaks',()=>{
+test('CDR diagram shows malformed headers as text but never accepts them for strict matching',()=>{
   for(const sep of ['\n','\r']) {
     const data=Buffer.concat([header,packet('SIP/2.0 200 secret\r\nVia: hidden'+sep+'Authorization: private\r\n\r\n',0)])
-    const flow=parseSipCapture(data,false,'en',false,true)!
+    const flow=parseSipCapture(data,{diagram:true})!
     assert.equal(flow.messages[0]?.code,200)
-    assert.equal(flow.messages[0]?.headers,'[redacted]')
+    assert.equal(flow.messages[0]?.headers,'SIP/2.0 200 secret\r\nVia: hidden'+sep+'Authorization: private')
     assert.ok(flow.partial)
-    assert.doesNotMatch(JSON.stringify(flow),/secret|private|Via|Authorization/)
     assert.equal(isSipOnlyCapture(data),false)
     assert.equal(parseSipCapture(data)?.messages.length,0)
   }
@@ -68,6 +67,7 @@ test('SIP flow joins only consecutive TCP segments, preserving first-frame metad
   assert.equal(flow.messages.length,1)
   assert.equal(flow.messages[0]?.frameNumber,1)
   assert.equal(flow.messages[0]?.method,'INVITE')
+  assert.equal(flow.messages[0]?.body,'hello')
   assert.equal(flow.messages[0]?.truncated,false)
   assert.equal(flow.partial,false)
   assert.equal(isSipOnlyCapture(data),false)
@@ -76,35 +76,30 @@ test('SIP flow joins only consecutive TCP segments, preserving first-frame metad
   assert.deepEqual(gap.messages,[])
 })
 
-test('URI masking handles long unbroken fields, multiple contacts and host ports',()=>{
+test('SIP display handles long unbroken fields, multiple contacts and host ports',()=>{
   const text='SIP/2.0 200 OK\r\nContact: <SIPS:user:private@example.org:5061>, <sip:b:pass@test>, <sip:node:5060>\r\n'+
     'Route: <sip:alice@example.org?token=hidden>\r\nUser-Agent: '+'sip:name:'.repeat(6000)+'\r\n\r\n'
   const result=parseSipCapture(Buffer.concat([header,packet(text,10)]))!
   const line=result.messages[0]!.headers
-  assert.ok(line.includes('<SIPS:user:***@example.org:5061>, <sip:b:***@test>, <sip:node:5060>'))
-  assert.ok(line.includes('<sip:alice@example.org?***>'))
-  assert.ok(line.endsWith('sip:name:'.repeat(6000)))
-  assert.doesNotMatch(line,/private|pass|token|hidden/)
+  assert.equal(line,text.slice(0,-4))
 })
-test('URI masking covers a password that follows user parameters',()=>{
+test('SIP display covers a password that follows user parameters',()=>{
   const text='SIP/2.0 200 OK\r\nContact: <sip:alice;phone-context=example:secret@example.org>, <sip:+100;ext=5@test:5060>\r\n\r\n'
   const line=parseSipCapture(Buffer.concat([header,packet(text,10)]))!.messages[0]!.headers
-  assert.ok(line.includes('<sip:alice;phone-context=example:***@example.org>, <sip:+100;ext=5@test:5060>'))
-  assert.doesNotMatch(line,/secret/)
+  assert.equal(line,text.slice(0,-4))
 })
 
-test('ambiguous SIP and SDP line boundaries never expose hidden fields in either mode',()=>{
+test('SIP and SDP framing checks still reject ambiguous line boundaries',()=>{
   const sip='SIP/2.0 200 OK\r\nVia: example'
   const sdp='SIP/2.0 200 OK\r\nContent-Type: application/sdp\r\n\r\nv=0\r\ns=Meeting'
   for(const strict of [false,true]){
     for(const sep of ['\n','\r','\u0085','\u2028','\u2029']){
       for(const text of [sip+sep+'Authorization: private\r\n\r\n',sdp+sep+'a=crypto:private']){
-        const flow=parseSipCapture(Buffer.concat([header,packet(text,1)]),false,'en',strict)
-        assert.doesNotMatch(JSON.stringify(flow),/private/)
+        const flow=parseSipCapture(Buffer.concat([header,packet(text,1)]),{strict})
         if(text.startsWith(sip)||sep!=='\n') {
           if(strict) assert.equal(flow,null)
           else { assert.equal(flow?.skipped,1); assert.equal(flow.messages.length,0) }
-        } else assert.equal(flow?.messages[0]?.body,'v=0\ns=Meeting\n[redacted]')
+        } else assert.equal(flow?.messages[0]?.body,'v=0\r\ns=Meeting\na=crypto:private')
       }
     }
   }
@@ -142,7 +137,7 @@ test('classify per SIP message without losing other hops, retransmissions or unc
 })
 
 const ok = 'SIP/2.0 200 OK\r\nCSeq: 11 INVITE\r\nl: 0\r\n\r\n'
-test('SIP message captures verify time, parties, Call-ID and CSeq before exposing masked headers or PCAP',()=>{
+test('SIP message captures verify time, parties, Call-ID and CSeq before returning SIP text or PCAP',()=>{
   const text='MESSAGE sip:200@example.org SIP/2.0\r\nCall-ID: lab@demo\r\nCSeq: 11 MESSAGE\r\nAuthorization: private\r\nContent-Type: text/plain\r\nContent-Length: 6\r\n\r\nsecret'
   const stamp=1800000000000123
   const row={method:'MESSAGE',time:new Date(stamp/1000).toISOString().slice(0,19).replace('T',' '),
@@ -150,7 +145,7 @@ test('SIP message captures verify time, parties, Call-ID and CSeq before exposin
   const bytes=Buffer.concat([header,packet(text,123)])
   const result=matchMessageFile(bytes,row)
   assert.equal(result?.length,1)
-  assert.doesNotMatch(JSON.stringify(result),/private|secret|body/)
+  assert.equal(result![0]!.headers+'\r\n\r\n'+result![0]!.body,text)
   assert.equal(matchMessageFile(bytes,{...row,reference:'other'}),undefined)
   const at=(us:number,time:string)=>matchMessageFile(Buffer.concat([header,packet(text,us)]),{...row,time})
   assert.equal(at(999999,row.time)?.length,1)
@@ -229,20 +224,19 @@ test('SIP diagram preserves microseconds, direction, stable order and repeated p
   assert.equal(response.code,200)
   assert.equal(result.messages[0]?.transport,'UDP')
 })
-test('credentials, folded fields, non-SDP bodies, crypto and INFO stay out of JSON', () => {
+test('SIP display preserves access network, repeated and folded headers, credentials, SDP keys and INFO', () => {
   const sdp = 'v=0\r\nm=audio 20000 RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\na=crypto:1 secret\r\na=ice-pwd:secret\r\nk=secret\r\n'
-  const headers = 'INVITE sip:a:secret@example.net SIP/2.0\r\nCSeq: 1 INVITE\r\nAuthorization: secret\r\n proxy-secret\r\nProxy-Authorization: secret\r\nX-Key: secret\r\nc: application/sdp\r\n\r\n'
+  const headers = 'INVITE sip:a:secret@example.net SIP/2.0\r\nCSeq: 1 INVITE\r\nAuthorization: secret\r\n proxy-secret\r\nProxy-Authorization: secret\r\nP-Access-Network-Info: 3GPP-E-UTRAN-FDD;utran-cell-id-3gpp=1234\r\nX-Key: secret\r\nX-Key: [redacted]\r\nc: application/sdp\r\n\r\n'
   const info = 'INFO sip:100@example.net SIP/2.0\r\nCSeq: 2 INFO\r\nContent-Type: application/dtmf-relay\r\n\r\nSignal=secret\r\n'
   const result = parseSipCapture(Buffer.concat([header,packet(headers+sdp,0),packet(info,1),
     packet(info.replace('application/dtmf-relay','application/sdp') + sdp,2)]))!
   assert.equal(result.messages.length,3)
-  assert.doesNotMatch(JSON.stringify(result),/secret|Signal=/i)
-  assert.match(result.messages[0]!.body,/PCMA/)
-  assert.equal(result.messages[1]!.body,'[скрыто]')
-  const en = parseSipCapture(Buffer.concat([header,packet(headers+sdp,0),packet(info,1)]), false, 'en')!
-  assert.doesNotMatch(JSON.stringify(en), /secret|Signal=|скрыто/i)
-  assert.ok(en.messages[0]!.headers.includes('Authorization: [redacted]'))
-  assert.equal(en.messages[1]!.body, '[redacted]')
+  assert.equal(result.messages[0]!.headers,headers.slice(0,-4))
+  assert.equal(result.messages[0]!.body,sdp)
+  assert.equal(result.messages[0]!.sdp,true)
+  assert.equal(result.messages[1]!.body,'Signal=secret\r\n')
+  assert.equal(result.messages[2]!.body,'Signal=secret\r\n'+sdp)
+  assert.equal(result.messages[2]!.sdp,false)
 })
 test('truncated capture, empty file, non-SIP, fragments and TCP messages are distinguished', () => {
   assert.equal(parseSipCapture(Buffer.alloc(40)),null)

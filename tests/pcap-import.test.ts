@@ -54,7 +54,7 @@ test('local PCAP page requires the GUI upload permission without visibility limi
   assert.ok(!visit({ numberMask: 'hidden' }))
 })
 
-test('PCAP import preserves timestamp precision, bounds SIP to its packet and omits authorization and bodies', async () => {
+test('PCAP import preserves timestamp precision, and shows SIP headers and bodies within packet boundaries', async () => {
   for (const le of [true, false]) for (const nano of [true, false]) {
     const rows = await readPcap(new Blob([capture([invite, response, rtp], le, nano)]))
     const [a, b, c] = rows
@@ -64,13 +64,22 @@ test('PCAP import preserves timestamp precision, bounds SIP to its packet and om
     assert.equal(a!.source, '192.0.2.1:5060')
     assert.equal(a!.destination, '192.0.2.2:5080')
     assert.equal(a!.callId, 'Demo-01')
-    assert.match(a!.headers!, /CSeq: 1 INVITE/)
-    assert.doesNotMatch(JSON.stringify(rows), /secret|hidden|authorization/i)
+    assert.match(a!.sipText!, /CSeq: 1 INVITE/)
+    assert.equal(a!.sipText, invite.subarray(46).toString())
+    assert.equal(b!.sipText, response.subarray(58).toString())
     assert.equal(b!.callId, a!.callId)
     assert.equal(b!.transport, 'TCP')
     assert.equal(b!.code, 486)
     assert.equal(c!.description, 'PT 8 · Seq 42 · SSRC 0x01020304')
   }
+})
+
+test('PCAP import displays long SIP messages and ignores Call-ID inside the body',async()=>{
+  const text='MESSAGE sip:user@test SIP/2.0\r\nP-Access-Network-Info: 3GPP-E-UTRAN-FDD\r\nX-Long: '+
+    'x'.repeat(17000)+'\r\n\r\nCall-ID: body-only\r\n[redacted]'
+  const [row]=await readPcap(new Blob([capture([frame(text)])]))
+  assert.equal(row?.sipText,text)
+  assert.equal(row?.callId,undefined)
 })
 
 test('raw IP, Linux SLL and SLL2, RTCP, fragmented and truncated frames', async () => {
@@ -86,7 +95,7 @@ test('raw IP, Linux SLL and SLL2, RTCP, fragmented and truncated frames', async 
   const frames = [frag, frame(Buffer.from('80c9000101020304','hex')), ...Array.from({ length: 48 }, (_, n) => invite.subarray(0, n))]
   const rows = await readPcap(new Blob([capture(frames)]))
   assert.equal(rows[1]!.protocol, 'RTCP')
-  assert.ok(rows.every(p => !p.headers))
+  assert.ok(rows.every(p => !p.sipText))
 })
 
 test('IPv6 UDP decoding stays within the declared datagram and ignores trailing bytes', async () => {

@@ -2,7 +2,7 @@
 import { ChevronLeft, ChevronRight, RefreshCw } from '@lucide/vue'
 import { captureLabels, filterCapture, sipColumns, type CaptureFilter, type SipFlow, type SipMessage } from '#shared/sipFlow'
 
-const { t, decimal, language } = useUiLanguage()
+const { t, decimal } = useUiLanguage()
 const props = defineProps<{ id: string, date: string, sdp: boolean, combined?: SipFlow }>()
 const emit = defineEmits<{ packet: [] }>()
 const visited = ref(false)
@@ -49,7 +49,6 @@ async function load() {
   error.value = ''
   try {
     data.value = await $fetch<SipFlow>('/api/calls/' + props.id + '/sip', {
-      headers: { 'x-ui-language': language.value },
       query: { date: props.date }, signal: controller.signal, retry: 0,
     })
   } catch (e) {
@@ -155,7 +154,7 @@ function caption(m: SipMessage) {
           </div>
         </div>
       </div>
-      <p v-if="current" class="note">{{ t('Источник оценён по кадру.') }} {{ t('Авторизация и DTMF скрыты. Δ — интервал от предыдущего видимого сообщения.') }}</p>
+      <p v-if="current" class="note">{{ t('Источник оценён по кадру.') }} {{ t('Δ — интервал от предыдущего видимого сообщения.') }}</p>
       </template>
     </template>
   </section>

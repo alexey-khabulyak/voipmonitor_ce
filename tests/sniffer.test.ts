@@ -39,12 +39,12 @@ test('sniffer requires a bounded sensor filter and rejects injected arguments',(
     {number:'1'.repeat(16)},{uid:1},{ip:'',type:''},{type:'UNKNOWN'}])
     assert.equal(captureOptions.safeParse({...options,...change}).success,false)
 })
-test('sniffer reads framed PCAP, redacts SIP and rejects stale or mismatched traffic',()=>{
+test('sniffer reads framed PCAP, preserves SIP and rejects stale or mismatched traffic',()=>{
   const rows = sniffPacket(data,0,options)
   assert.ok(rows[0] && !rows[0].masked)
   assert.equal(rows[0].callId,'lab')
   assert.equal(rows[0]?.method,'MESSAGE')
-  assert.doesNotMatch(JSON.stringify(rows),/private|secret|Digest/)
+  assert.equal(rows[0].headers+'\r\n\r\n'+rows[0].body,msg)
   assert.deepEqual(sniffPacket(data,1800000000000125,options),[])
   assert.deepEqual(sniffPacket(data,0,{...options,port:5090}),[])
   assert.deepEqual(sniffPacket(data,0,{...options,ip:'192.0.2.5'}),[])
@@ -180,7 +180,8 @@ test('forbidden sensors never reach Manager and hidden rows emit no counters or 
       assert.equal(reads,2)
       assert.equal(frame.skipped,0)
       assert.equal(frame.rows.length,1)
-      assert.doesNotMatch(JSON.stringify(frame),/9001|secret|private/)
+      assert.doesNotMatch(JSON.stringify(frame),/9001/)
+      assert.match(JSON.stringify(frame),/Digest private/)
       ctrl.abort()
     }
   },1)
@@ -355,4 +356,3 @@ test('unconfirmed schemas, denied DDL and foreign tables leave the slot unused w
   broken.db.getExecutor=()=>{throw new Error('offline')}
   await assert.rejects(prepareSlot(broken.db,910041))
 })
-

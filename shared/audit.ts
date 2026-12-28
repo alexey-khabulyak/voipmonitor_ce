@@ -18,7 +18,7 @@ export const auditActions = {
   details: 'Детали звонка', dtmf: 'Просмотр времени DTMF', dtmfDigits: 'Просмотр цифр DTMF', dtmfSearch: 'Поиск по DTMF', sip: 'Обмен SIP',
   play: 'Слушать записи', wav: 'Скачать WAV', pcap: 'Скачать PCAP', export: 'Экспорт CDR',
   pcapIp: 'PCAP с заменой IP',
-  message: 'Заголовки SIP', note: 'Изменение заметок', ticket: 'Изменение обращений',
+  message: 'Пакеты SIP', note: 'Изменение заметок', ticket: 'Изменение обращений',
   listen: 'Запрос прослушивания', listenEnd: 'Завершение прослушивания',
   pausecall:'Приостановка записи RTP', unpausecall:'Возобновление записи RTP',
   capture: 'Запрос захвата SIP', captureEnd: 'Завершение захвата SIP',

@@ -5,33 +5,27 @@ export class CaptureError extends Error {}
 export type LocalPacket = {
   id: number, ms: number, fraction: string, captured: number, wire: number,
   source: string, destination: string, protocol: string, description: string,
-  transport?: string, code?: number, callId?: string, headers?: string,
+  transport?: string, code?: number, callId?: string, sipText?: string,
 }
 
 const decoder = new TextDecoder()
 const sipLine = /^(?:SIP\/2\.0 ([1-6]\d\d)(?: .*)?|[A-Z][A-Z0-9.-]{0,31} [^ ]+ SIP\/2\.0)$/
-const visibleHeader = /^(Via|v|From|f|To|t|Call-ID|i|CSeq|Contact|m|Max-Forwards|Route|Record-Route|User-Agent|Server|Content-Type|c|Content-Length|l|Reason|X-Correlation-ID)[ \t]*:(.*)$/i
 
 function sip(packet: LocalPacket, data: Uint8Array) {
-  // Keep only selected, complete header lines. Never include a body or folded continuation.
-  const lines = decoder.decode(data.subarray(0, 16384)).split(/\r?\n/)
-  lines.pop()
-  const first = lines.shift()
-  if (!first || first.length > 1024) return
+  const text = decoder.decode(data)
+  const newline = text.indexOf('\n')
+  if (newline < 0) return
+  const first = text.slice(0, newline).replace(/\r$/, '')
   const match = sipLine.exec(first)
   if (!match) return
   packet.protocol = 'SIP'
   packet.description = first
+  packet.sipText = text
   if (match[1]) packet.code = Number(match[1])
-  const headers = [first]
-  for (const line of lines) {
-    if (!line.trim()) break
-    const parts = visibleHeader.exec(line)
-    if (!parts) continue
-    if (/^(call-id|i)$/i.test(parts[1]!)) packet.callId = parts[2]!.trim().slice(0, 512)
-    headers.push(line)
-  }
-  packet.headers = headers.join('\n')
+  const end = text.search(/\r?\n\r?\n/)
+  const headers = end < 0 ? text : text.slice(0, end)
+  const id = /^(?:Call-ID|i)[ \t]*:([^\r\n]*)/im.exec(headers)
+  if (id) packet.callId = id[1]!.trim().slice(0, 512)
 }
 
 function decodePayload(packet: LocalPacket, view: DataView, start: number, end: number) {

@@ -16,7 +16,7 @@ function messageTimeMatches(time:string, micros:number) {
 
 // A sensor filename is not a unique identifier, especially after replacing punctuation.
 export function matchMessageFile(data:Buffer,row:StoredMessage,scoped=false) {
-  const flow=parseSipCapture(data,false,'en',scoped)
+  const flow=parseSipCapture(data,{strict:scoped})
   const first=flow?.messages[0]
   if (!flow || !first || flow.limited || flow.skipped || flow.partial || first.code!==null ||
       !row.source || !row.destination || !row.reference) return
@@ -43,5 +43,5 @@ export function matchMessageFile(data:Buffer,row:StoredMessage,scoped=false) {
     if (address(a,row.sport)!==source || address(b,row.dport)!==destination) return
   }
   if (text && callId.replace(/[^A-Za-z0-9:@.-]/g,'_')!==row.reference && callId!==row.reference) return
-  return flow.messages.map(({headers,time,from,to,transport})=>({headers,time,from,to,transport}))
+  return flow.messages.map(({headers,body,time,from,to,transport})=>({headers,body,time,from,to,transport}))
 }
