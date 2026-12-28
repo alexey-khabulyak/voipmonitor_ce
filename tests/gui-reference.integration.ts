@@ -73,7 +73,13 @@ async function verifyOfficial() {
       body: new URLSearchParams({ module: 'login', user, pass: password!, language: 'en' }),
     })
     assert.ok(login.ok && (await login.json()).success === true, user + ' GUI login')
-    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+    // The GUI can rotate PHPSESSID during login. Send the final value for each cookie.
+    const cookies = new Map<string,string>()
+    for (const header of login.headers.getSetCookie()) {
+      const pair = header.split(';', 1)[0]!
+      cookies.set(pair.slice(0, pair.indexOf('=')), pair)
+    }
+    const cookie = [...cookies.values()].join('; ')
     assert.ok(cookie)
     const page = await fetch(origin + '/admin.php', {
       headers: { ...headers, cookie }, redirect: 'manual', signal: AbortSignal.timeout(30000),

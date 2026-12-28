@@ -209,6 +209,10 @@ unset setup_dir
 
 **Skip `db:install` and `--resume`.** Use the database that already contains the sensor tables and the legacy GUI's users, groups and settings.
 
+We tested this switch with VoIPmonitor GUI 2026.9.2.901, sensor 2026.11.0 and MariaDB 11.8.9. Three accounts created in the legacy GUI retained their passwords and access restrictions in Community Edition. The test used synthetic traffic.
+
+**If the legacy GUI signs you in automatically**, check that you have a saved administrator account. A fresh legacy installation can open the dashboard with an empty `users` table. If the check reports `No GUI profiles`, create an administrator in the legacy GUI, sign out, sign in with that account and repeat the check.
+
 1. With the old GUI still running, run the read-only compatibility check.
 
 ```bash
