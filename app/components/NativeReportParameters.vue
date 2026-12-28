@@ -28,8 +28,8 @@ const tooLong=computed(()=>String(patch.value.cdr_sum_columns ?? '').length>summ
 const dirty=computed(()=>(Object.keys(patch.value).length>0 || chartEdits.value.length>0 || Object.keys(comparisonEdits.value).length>0)
   && !tooLong.value && !invalidEncoding.value)
 const alertText=computed(()=>{
-  if (invalidEncoding.value) return 'Кодировка описания графика в MySQL — latin1. Замените неподдерживаемые символы.'
-  if (tooLong.value) return 'Список столбцов превышает лимит MySQL в 2048 символов. Снимите часть отметок.'
+  if (invalidEncoding.value) return 'Кодировка описания графика в БД — latin1. Замените неподдерживаемые символы.'
+  if (tooLong.value) return 'Список столбцов превышает лимит поля в 2048 символов. Снимите часть отметок.'
   if (confirmDelay.value && !warning.value) return 'Для PDV заполнено только одно из двух полей. Сохранить всё равно?'
   return warning.value
 })

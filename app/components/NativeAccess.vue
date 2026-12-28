@@ -119,12 +119,12 @@ function save() {
   const before=original?.login
   const reason=d.blockedReason??''
   if(reason!==(original?.blockedReason??'') && !reasonFits(reason,!!rights.value?.latin1Reason)) {
-    error.value='Кодировка поля в MySQL не поддерживает часть символов в причине блокировки.'
+    error.value='Кодировка поля в БД не поддерживает часть символов в причине блокировки.'
     return
   }
   const fullName=user.value && d.fullName!==undefined && d.fullName!==(original?.fullName??'') ? d.fullName : undefined
   if(fullName!==undefined && !reasonFits(fullName,!!rights.value?.latin1Name)) {
-    error.value='Кодировка поля в MySQL не поддерживает часть символов в имени.'
+    error.value='Кодировка поля в БД не поддерживает часть символов в имени.'
     return
   }
   const loginIps=d.loginIps??''

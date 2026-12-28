@@ -564,7 +564,7 @@ function cell(row: CallRecord, key: CdrField) {
         <p v-else-if="tooLarge">{{ t('Сократите период или уточните фильтры. Автообновление приостановлено до следующего запроса.') }}</p>
         <p v-else-if="headerError">{{ t('Заголовок недоступен. Уберите условие или выберите другое поле.') }}</p>
         <p v-else-if="groupError">{{ t('Группа удалена или недоступна. Уберите условие или выберите другую группу.') }}</p>
-        <p v-else-if="!busy">{{ error ? t('Проверьте подключение к MySQL.') : t('Измените период или условия поиска.') }}</p>
+        <p v-else-if="!busy">{{ error ? t('Проверьте подключение к БД.') : t('Измените период или условия поиска.') }}</p>
       </div>
     </div>
     <LazyJournalChart v-if="chartOpen" :query="snapshotQuery" :groups="request.groups" :updated="result?.updated"

@@ -82,36 +82,37 @@ questions() {
     '3) Resume an interrupted fresh installation (empty GUI tables only)'
   ask mode 'Select 1, 2 or 3'
   case "$mode" in 1|2|3) ;; *) fail 'Unknown installation mode.' ;; esac
-  ask db_host 'MySQL host' 127.0.0.1
+  printf '%s\n' 'Use the sensor database. Fresh and Resume support MySQL 8.x and MariaDB 10.11 or later.'
+  ask db_host 'MySQL or MariaDB host' 127.0.0.1
   [[ $db_host =~ ^[a-zA-Z0-9._:-]+$ ]] || fail 'Expected a hostname or IP address.'
-  ask db_port 'MySQL port' 3306
+  ask db_port 'Database port' 3306
   check_port "$db_port"
   ask db_name 'Sensor database' voipmonitor
   [[ $db_name =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$ ]] || fail 'Invalid database name.'
-  ask tls 'MySQL TLS (disabled, verify-ca, verify-identity, system)' disabled
+  ask tls 'Database TLS (disabled, verify-ca, verify-identity, system)' disabled
   ca=''
   case "$tls" in
     verify-ca|verify-identity)
-      ask ca 'Absolute path to the MySQL CA certificate (PEM)'
+      ask ca 'Absolute path to the database CA certificate (PEM)'
       [[ $ca == /* && -f $ca && -s $ca ]] || fail 'CA file not found.' ;;
     system) ;;
     disabled)
       printf '%s\n' 'Use only on a trusted network. Traffic will be unencrypted.' \
         'An attacker who substitutes the MySQL RSA public key can recover the password.'
       confirm 'Connect without TLS and allow MySQL server public key retrieval?' ;;
-    *) fail 'Unknown MySQL TLS mode.' ;;
+    *) fail 'Unknown database TLS mode.' ;;
   esac
   if [[ $tls == system || $tls == verify-identity ]]; then
-    [[ $db_host != *:* && ! $db_host =~ ^[0-9.]+$ ]] || fail 'Use the DNS name on the MySQL certificate.'
+    [[ $db_host != *:* && ! $db_host =~ ^[0-9.]+$ ]] || fail 'Use the DNS name on the database certificate.'
   fi
   ask zone 'Sensor time zone (IANA)' UTC
   [[ $zone =~ ^[a-zA-Z0-9_+/-]+$ ]] || fail 'Invalid time zone.'
   if [[ $mode != 1 ]]; then
-    printf '%s\n' 'The same MySQL account will install and run the Web UI.' \
+    printf '%s\n' 'The same database account will install and run the Web UI.' \
       'Setup needs SELECT, CREATE, REFERENCES, INSERT and permission to use SELECT FOR UPDATE on users. See README.md.'
   fi
-  ask db_user 'MySQL user' webui
-  secret db_password 'MySQL password'
+  ask db_user 'Database user' webui
+  secret db_password 'Database password'
   if [[ $mode != 1 ]]; then
     ask admin 'First Web UI administrator' admin
     secret admin_password 'First administrator password (12-128 characters)'
@@ -254,7 +255,7 @@ confirm_installation() {
   if [[ -z $site && $listen_host != 127.* ]]; then
     printf '%s\n' 'HTTP is unencrypted. Restrict access to trusted clients.'
   fi
-  printf '%s, mode %s. MySQL %s:%s/%s (TLS=%s). Configuration in %s.\n' "$deployment" "$mode" "$db_host" "$db_port" "$db_name" "$tls" "$cfg"
+  printf '%s, mode %s. Database %s:%s/%s (TLS=%s). Configuration in %s.\n' "$deployment" "$mode" "$db_host" "$db_port" "$db_name" "$tls" "$cfg"
   if [[ $mode == 1 ]]; then
     confirm 'Build and install the Web UI on this machine?'
   else
@@ -269,14 +270,14 @@ run_database() {
     if [[ $mode == 3 ]]; then options+=(--resume); fi
     # Exit 1 is expected for a reachable sensor-only database. Connection errors return 2.
     as_service node ops/gui-database.ts check --config "$secrets/check.env" </dev/null >/dev/null ||
-      [[ $? == 1 ]] || fail 'MySQL connection failed. No migration attempted.'
+      [[ $? == 1 ]] || fail 'Database connection failed. No migration attempted.'
     as_service node ops/gui-database.ts install --config "$secrets/check.env" \
       --database "$db_name" --admin "$admin" --password-file "$secrets/admin-password" "${options[@]}" </dev/null
     rm -- "$secrets/admin-password"
     printf '%s\n' 'GUI installed. If a later step fails, retry with option 1 (existing GUI).'
   fi
   as_service node ops/gui-database.ts check --config "$secrets/check.env" </dev/null ||
-    fail 'Runtime database check failed. Review the report and MySQL permissions.'
+    fail 'Runtime database check failed. Review the report and database permissions.'
   if [[ $mode == 1 ]]; then
     confirm 'Have you verified an administrator account and stopped the previous GUI and its scheduler?'
   fi

@@ -1,12 +1,14 @@
+import { databaseVersion, type DatabaseEngine } from '../../shared/databaseVersion.ts'
 import type { SensorConfig } from '../../shared/sensor-status.ts'
 
 type Source = 'mysql' | 'manager'
 type Status = 'ok' | 'disabled' | 'empty' | 'registry' | 'config' | 'timeout' | 'denied' | 'tls' | 'schema' | 'reply' | 'offline'
-type Result = { source: Source, sensor: number | null, status: Status, ms: number | null, version: string | null }
-type Probe = (signal: AbortSignal) => Promise<string>
+type Result = { source: Source, sensor: number | null, status: Status, ms: number | null, version: string | null, engine?: DatabaseEngine, tls?: boolean }
+type DatabaseReply = {version:string, tls:boolean}
+type Probe = (signal: AbortSignal) => Promise<string | DatabaseReply>
 type Checks = {
   registry: () => { sensors: SensorConfig[] } | Promise<{ sensors: SensorConfig[] }>
-  mysql: Probe
+  mysql: (signal: AbortSignal) => Promise<DatabaseReply>
   manager: (sensor: SensorConfig, signal: AbortSignal) => Promise<string>
 }
 
@@ -39,16 +41,23 @@ async function probe(source: Source, sensor: number | null, run: Probe, timeout:
       reject(new Error('Timeout'))
     }, timeout)
   })
+  let db: Pick<Result,'engine'|'tls'> = {}
   let status: Status
   let version: string | null = null
   try {
     const raw = await Promise.race([run(controller.signal), deadline])
-    version = /^(\d{1,6}(?:\.\d{1,6}){1,3})(?:[-+_a-zA-Z]|$)/.exec(raw)?.[1] ?? null
+    if (typeof raw !== 'string') {
+      const info=databaseVersion(raw.version)
+      if (info) {
+        db={engine:info.engine,tls:raw.tls}
+        version=info.version
+      }
+    } else version = /^(\d{1,6}(?:\.\d{1,6}){1,3})(?:[-+_a-zA-Z]|$)/.exec(raw)?.[1] ?? null
     status = version ? 'ok' : 'reply'
   } catch (error) {
     status = controller.signal.aborted ? 'timeout' : failure(error)
   } finally { clearTimeout(timer!) }
-  return { source, sensor, status, version, ms: Math.round(performance.now() - started) }
+  return { source, sensor, status, version, ...db, ms: Math.round(performance.now() - started) }
 }
 
 export function createConnectionChecks(checks: Checks, timeout = 5000) {

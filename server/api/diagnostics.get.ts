@@ -5,7 +5,6 @@ import { createConnectionChecks } from '../utils/connection-checks'
 const check = createConnectionChecks({
   registry: () => readRegistry(),
   async mysql(signal) {
-    const config = useRuntimeConfig()
     const options = mysqlOptions()
     // A fresh connection exercises login and permissions without reserving a CDR pool slot.
     const stream = openSocket({ host: options.host, port: options.port, signal })
@@ -14,7 +13,7 @@ const check = createConnectionChecks({
       try {
         await connection.query('SELECT ID, calldate FROM cdr LIMIT 0')
         const [rows] = await connection.query<RowDataPacket[]>('SELECT VERSION() AS version')
-        return String(rows[0]?.version ?? '')
+        return {version:String(rows[0]?.version ?? ''),tls:!!options.ssl}
       } finally { await connection.end() }
     } finally { stream.destroy() }
   },

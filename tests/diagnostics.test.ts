@@ -23,7 +23,7 @@ test('overlapping checks share probes, disabled sensors are skipped, sensitive d
   const calls: number[] = []
   const check = createConnectionChecks({
     registry,
-    mysql: async () => '8.4.4-Private',
+    mysql: async () => ({version:'8.4.4-Private',tls:true}),
     manager: async s => {
       calls.push(s.id)
       if (s.id === 3) throw new Error('Private settings 192.0.2.1 password')
@@ -37,6 +37,8 @@ test('overlapping checks share probes, disabled sensors are skipped, sensitive d
     ['mysql',null,'ok','8.4.4'], ['manager',1,'ok','2026.11.0'], ['manager',2,'disabled',null],
     ['manager',3,'offline',null],
   ])
+  assert.equal(a.rows[0]!.engine,'MySQL')
+  assert.equal(a.rows[0]!.tls,true)
   assert.equal(a.rows[2]!.ms, null)
   assert.ok(a.rows[0]!.ms! >= 0)
   assert.doesNotMatch(JSON.stringify(a), /192\.0|Private|password|5029/)
@@ -50,7 +52,7 @@ test('timeout aborts slow connections, preserves healthy results and releases th
     return new Promise<string>(() => signal.addEventListener('abort', () => { aborted++ }, { once: true }))
   }
   const check = createConnectionChecks({
-    registry, mysql: async signal => slow ? hang(signal) : '8.0.1',
+    registry, mysql: async signal => ({version:slow ? await hang(signal) : '8.0.1',tls:false}),
     manager: async (s,signal) => slow && s.id === 1 ? hang(signal) : '1.2',
   }, 25)
   assert.deepEqual((await check()).rows.map(r => r.status), ['timeout','timeout','disabled','ok'])
@@ -72,7 +74,20 @@ test('unreadable registry and missing sensors leave MySQL independent, errors ar
     assert.doesNotMatch(JSON.stringify(data), /Private/)
   }
   const empty = createConnectionChecks({
-    registry: () => ({ sensors: [] }), mysql: async () => 'unexpected Private', manager: async () => '1.0',
+    registry: () => ({ sensors: [] }), mysql: async () => ({version:'unexpected Private',tls:false}), manager: async () => '1.0',
   })
   assert.deepEqual((await empty()).rows.map(row => row.status), ['reply', 'empty'])
+})
+
+test('MariaDB diagnostics show the actual version and transport without server labels',async()=>{
+  const check=createConnectionChecks({
+    registry:()=>({sensors:[]}),
+    mysql:async()=>({version:'5.5.5-11.4.14-MariaDB-Private',tls:false}),
+    manager:async()=> '1.0',
+  })
+  const {rows}=await check()
+  assert.equal(rows[0]?.engine,'MariaDB')
+  assert.equal(rows[0]?.version,'11.4.14')
+  assert.equal(rows[0]?.tls,false)
+  assert.doesNotMatch(JSON.stringify(rows),/Private/)
 })

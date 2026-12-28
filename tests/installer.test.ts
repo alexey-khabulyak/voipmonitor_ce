@@ -59,7 +59,7 @@ test('existing GUI checks only, preserves literal secrets and skips sensor setup
   assert.deepEqual(result.files,['check.env','database.env'])
 })
 
-test('fresh and resume use one MySQL account for migration, checks and the Web UI',options,()=>{
+test('fresh and resume use one database account for migration, checks and the Web UI',options,()=>{
   for(const mode of ['2','3']){
     const result=run([mode,...db,...admin,'','','yes'])
     assert.equal(result.code,0,result.output)
@@ -69,7 +69,7 @@ test('fresh and resume use one MySQL account for migration, checks and the Web U
     assert.match(result.output,/--database voipmonitor --admin/)
     assert.equal(result.config.NUXT_DB_NAME,'voipmonitor')
     assert.deepEqual(result.output.match(/DB node ops\/gui-database\.ts \w+/g),['check','install','check'].map(v=>'DB node ops/gui-database.ts '+v))
-    assert.equal(result.output.match(/MySQL password:/g)?.length,1)
+    assert.equal(result.output.match(/Database password:/g)?.length,1)
     const configs=Array.from(result.output.matchAll(/--config (.+?\/check\.env)/g),m=>m[1])
     assert.equal(configs.length,3)
     assert.equal(new Set(configs).size,1)
@@ -78,6 +78,7 @@ test('fresh and resume use one MySQL account for migration, checks and the Web U
     assert.equal(result.config.NUXT_DB_USER,'webui')
     assert.equal(result.config.NUXT_DB_PASSWORD,password)
     assert.equal(result.config.NUXT_SITE_HOST,undefined)
+    assert.match(result.output,/MySQL 8\.x and MariaDB 10\.11/)
     assert.equal(result.config.NITRO_HOST,'0.0.0.0')
     assert.match(result.output,/0\.0\.0\.0:3100/)
     assert.doesNotMatch(result.output,/Sensor Manager|Manager key|Manager port/)

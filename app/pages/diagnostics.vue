@@ -22,12 +22,12 @@ const labels = {
 function skipped(row: Row) { return row.status === 'disabled' || row.status === 'empty' }
 function detail(row: Row) {
   switch (row.status) {
-    case 'ok': return row.source === 'mysql' ? t('Чтение CDR по TLS') : 'getversion · AES'
+    case 'ok': return row.source === 'mysql' ? t(row.tls ? 'Чтение CDR по TLS' : 'Чтение CDR без TLS') : 'getversion · AES'
     case 'disabled': return t('Сенсор отключён в WebUI')
     case 'empty': return t('Нет сенсоров в реестре')
     case 'registry': return t('Не удалось прочитать реестр сенсоров')
-    case 'tls': return t('Проверьте сертификат MySQL и доверенный центр сертификации')
-    case 'denied': return t('Проверьте учётную запись MySQL и право чтения CDR')
+    case 'tls': return t('Проверьте сертификат сервера БД и доверенный центр сертификации')
+    case 'denied': return t('Проверьте учётную запись БД и право чтения CDR')
     case 'schema': return t('Проверьте базу voipmonitor и таблицу cdr')
     case 'config': case 'reply': return t(row.source === 'mysql'
       ? 'Проверьте настройки подключения на сервере WebUI' : 'Проверьте адрес сенсора, порт и общий ключ Manager')
@@ -85,7 +85,7 @@ onBeforeUnmount(() => controller.abort())
         </thead>
         <tbody>
           <tr v-for="row in snapshot.rows" :key="row.source + row.sensor">
-            <td class="vm-name">{{ row.source === 'mysql' ? 'MySQL' : 'Manager API' }}<template v-if="row.sensor"> · #{{ row.sensor }}</template></td>
+            <td class="vm-name">{{ row.source === 'mysql' ? (row.engine ?? 'MySQL / MariaDB') : 'Manager API' }}<template v-if="row.sensor"> · #{{ row.sensor }}</template></td>
             <td class="vm-status">
               <span class="vm-state" :class="{ online: row.status === 'ok', offline: !skipped(row) && row.status !== 'ok' }">{{ t(labels[row.status]) }}</span>
             </td>

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { parseArgs, parseEnv } from 'node:util'
 import { createConnection, type Connection, type RowDataPacket } from 'mysql2/promise'
+import { databaseVersion, type DatabaseEngine } from '../shared/databaseVersion.ts'
 import { nativeUsername, passphrase } from '../shared/access.ts'
 import { mysqlTransport } from '../server/utils/mysql-tls.ts'
 import { inspectCutover, journalProbe, journalReads } from '../tests/gui-cutover.integration.ts'
@@ -28,7 +29,39 @@ export function migrationPlan() {
 const read=async(c:Connection,sql:string,params:string[]=[])=>(await c.query<RowDataPacket[]>(sql,params))[0]
 const normalize=(ddl:string)=>ddl.replace(/\/\*!50100 ([\s\S]*?) \*\//g,'$1').replace(/\r/g,'').trim()
 
-async function preflight(c:Connection,resume:boolean) {
+export function installationEngine(raw:string) {
+  const info=databaseVersion(raw)
+  if (info?.engine==='MariaDB') {
+    const [major=0,minor=0]=info.version.split('.').map(Number)
+    if (major>10 || (major===10 && minor>=11)) return info.engine
+  }
+  if (info?.engine==='MySQL' && info.version.startsWith('8.')) return info.engine
+  throw new InstallError('Fresh installation and resume require MySQL 8.x or MariaDB 10.11 or later.')
+}
+
+// MariaDB prints integer display widths, numeric defaults and implicit clauses
+// differently. Translate only the trusted migration, never strip unknown clauses
+// from a table found in the target database.
+export function mariaDefinition(statement:string, utf8Collation:string, latin1Collation:string) {
+  const widths:Record<string,number[]>={tinyint:[4,3],smallint:[6,5],mediumint:[9,8],int:[11,10],bigint:[20,20]}
+  return statement.split('\n').map(line=>{
+    if (/^  `[^`]+` (?:tiny|small|medium|big)?int\b/.test(line)) {
+      return line.replace(/^(  `[^`]+` )((?:tiny|small|medium|big)?int)\b(?!\()( unsigned)?/,
+        (_,prefix,type,sign)=>prefix+type+'('+widths[type]![sign?1:0]+')'+(sign??''))
+        .replace(/ DEFAULT '(-?\d+)'(,?)$/, ' DEFAULT $1$2')
+    }
+    if (line.startsWith('  CONSTRAINT ')) return line.replace(/ ON (?:DELETE|UPDATE) RESTRICT/g,'')
+    return line
+      .replace(/^(  `[^`]+` (?:text|mediumtext|longtext|mediumblob|longblob))(,?)$/, '$1 DEFAULT NULL$2')
+      .replace(/ DEFAULT CURRENT_TIMESTAMP$/, ' DEFAULT current_timestamp()')
+      .replace(/^(\) ENGINE=InnoDB DEFAULT CHARSET=)(latin1|utf8mb3)\b/,
+        (_,prefix,charset)=>prefix+charset+' COLLATE='+(charset==='latin1'?latin1Collation:utf8Collation))
+      .replace(/^PARTITION BY RANGE /,' PARTITION BY RANGE ')
+      .replace(/^\(PARTITION p0 /,'(PARTITION `p0` ')
+  }).join('\n')
+}
+
+async function preflight(c:Connection,resume:boolean,engine:DatabaseEngine) {
   const plan=migrationPlan()
   const existing=new Set((await read(c,'select table_name as t from information_schema.tables where table_schema=database()'))
     .map(r=>String(r.t).toLowerCase()))
@@ -45,7 +78,7 @@ async function preflight(c:Connection,resume:boolean) {
     const keys=columns.filter(r=>r.t===name && r.pk==='PRI')
     const column=sensor?'id_sensor':'id'
     const type=sensor?'int unsigned':'int'
-    requireState(keys.length===1 && keys[0]?.storageEngine==='InnoDB' && keys[0].col===column && keys[0].kind===type,
+    requireState(keys.length===1 && keys[0]?.storageEngine==='InnoDB' && keys[0].col===column && keys[0].kind.replace(/^int\(\d+\)/,'int')===type,
       'Incompatible table '+name+'. Expected InnoDB with primary key '+column+' ('+type+').')
   }
   // Validate real CDR columns and grants even when there are no calls yet.
@@ -53,11 +86,15 @@ async function preflight(c:Connection,resume:boolean) {
   requireState(!columns.some(r=>r.t==='sensors' && r.col==='id'),'GUI sensor extensions already exist')
   const present=plan.filter(p=>existing.has(p.name))
   requireState(!present.length || resume,'GUI tables already exist. Use db:check for an existing installation.')
-  // MySQL commits DDL per statement. Only resume a matching, empty prefix.
+  const defaults=engine==='MariaDB' && present.length
+    ? (await read(c,"select collation(convert('' using utf8mb3)) as utf8, collation(convert('' using latin1)) as latin1"))[0]!
+    : undefined
+  // Both engines commit DDL per statement. Only resume a matching, empty prefix.
   for(const [index,{name,statement}] of present.entries()) {
     requireState(plan[index]?.name===name,'Unexpected GUI tables. Refusing to resume.')
     const ddl=(await read(c,'show create table ??',[name]))[0]?.['Create Table']
-    requireState(typeof ddl==='string' && normalize(ddl)===normalize(statement),'Unexpected definition of '+name)
+    const expected=defaults ? mariaDefinition(statement,defaults.utf8,defaults.latin1) : statement
+    requireState(typeof ddl==='string' && normalize(ddl)===normalize(expected),'Unexpected definition of '+name)
     requireState(!(await read(c,'select 1 from ?? limit 1',[name])).length,'Existing GUI data in '+name)
   }
   return plan.slice(present.length)
@@ -67,11 +104,12 @@ export async function installGui(c:Connection,database:string,admin:string,passw
   requireState(nativeUsername.safeParse(admin).success && !/[\uD800-\uDFFF]/.test(admin),'Invalid GUI administrator name')
   requireState(passphrase.safeParse(password).success && !/[\r\n\0]/.test(password),'Expected a single password of 12 to 128 characters')
   const status=(await read(c,'select database() db,@@foreign_key_checks fk,@@version v'))[0]!
-  requireState(status.db===database && status.fk===1 && /^8\./.test(status.v),'Expected the selected MySQL 8 sensor database with foreign keys enabled')
+  requireState(status.db===database && status.fk===1,'Expected the selected sensor database with foreign keys enabled')
+  const engine=installationEngine(status.v)
   const lock=createHash('sha256').update('voipmonitor-gui-install:'+database).digest('hex')
   requireState((await read(c,'select get_lock(?,0) acquired',[lock]))[0]?.acquired===1,'Installation already in progress')
   try {
-    const remaining=await preflight(c,resume)
+    const remaining=await preflight(c,resume,engine)
     for(const {name,statement} of remaining) {
       try { await c.query(statement) }
       catch(error) { throw new InstallError('Cannot create '+name+' ('+errorCode(error)+'). Check grants and use --resume after correction.') }
@@ -138,7 +176,7 @@ if(import.meta.main) main().catch(error=>{
   // Driver messages may contain SQL parameters. Do not print them.
   console.error(error instanceof InstallError ? error.message : 'Database check or installation failed: '+errorCode(error))
   if(errorCode(error)==='ER_ACCESS_DENIED_ERROR') {
-    console.error('MySQL rejected the login. Check the MySQL username, password and whether the account allows connections from this host.')
+    console.error('Database server rejected the login. Check the database username, password and whether the account allows connections from this host.')
   }
   if(errorCode(error)==='PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED') {
     console.error('MySQL requested full authentication. Choose verified TLS or, on a trusted network only, set NUXT_DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true with NUXT_DB_TLS=disabled.')

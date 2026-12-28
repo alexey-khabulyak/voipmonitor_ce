@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, writeFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 
-export async function checkCompose(dir:string, mysql:string, ca:string|undefined, password:string, initial:string, coldStart:()=>Promise<unknown>) {
+export async function checkCompose(dir:string, mysql:string, ca:string|undefined, password:string, initial:string, coldStart:()=>Promise<unknown>, engine:'MySQL'|'MariaDB') {
   const docker=(...args:string[])=>execFileSync('docker',args,{encoding:'utf8',windowsHide:true}).trim()
   const cfg=join(dir,ca?'runtime-tls':'runtime-plain')
   const target='/etc/voipmonitor-ce'
@@ -91,10 +91,22 @@ export async function checkCompose(dir:string, mysql:string, ca:string|undefined
         const response=await fetch(origin+path,{headers:{cookie}})
         if(!response.ok) throw Error(path+" failed: "+response.status)
       }
+      const diagnostic=await fetch(origin+"/api/diagnostics",{headers:{cookie}})
+      const database=(await diagnostic.json()).rows?.find(row=>row.source==="mysql")
+      if(!diagnostic.ok || database?.engine!=="${engine}" || database.tls!==${!!ca} || database.status!=="ok")
+        throw Error("Unexpected database diagnostics: "+diagnostic.status+" "+JSON.stringify(database))
       const calls=await fetch(origin+"/api/calls?hours=24",{headers:{cookie}})
       if(!calls.ok) throw Error("CDR request failed: "+calls.status)
       const {rows}=await calls.json()
       if(rows.length!==2 || rows.some(r=>r.callId!=="test-"+r.ID)) throw Error("Unexpected CDR rows")
+      const filtered=await fetch(origin+"/api/calls?hours=24&callId=test-101",{headers:{cookie}})
+      const matches=(await filtered.json()).rows
+      if(!filtered.ok || matches?.length!==1 || matches[0].ID!=="101") throw Error("Call-ID filter failed")
+      const stats=await fetch(origin+"/api/calls/summary",{method:"POST",
+        headers:{cookie,origin,"Content-Type":"application/json"},
+        body:JSON.stringify({filters:{hours:24},updated:Date.now(),dimension:"summarySip"})})
+      const summary=await stats.json()
+      if(!stats.ok || summary.total!==2 || summary.rows?.[0]?.calls!==2) throw Error("CDR summary failed: "+stats.status)
       async function remove(id,status) {
         const {ID,calldate}=rows.find(r=>r.ID===id)
         const reply=await fetch(origin+"/api/calls/delete",{method:"POST",
@@ -125,6 +137,6 @@ export async function checkCompose(dir:string, mysql:string, ca:string|undefined
       }`
     execFileSync('docker',['exec','-i',container,'node','--input-type=module','-e',checks],
       {windowsHide:true,input:initial})
-    console.log('PASS: setup image, Compose health, GUI login, CDR, deletion permissions, preferences, templates, reports, alerts and sensor CRUD with MySQL TLS '+(ca?'enabled':'disabled'))
+    console.log('PASS: setup image, Compose health, GUI login, database diagnostics, CDR, Call-ID, summary, deletion permissions, preferences, templates, reports, alerts and sensor CRUD with database TLS '+(ca?'enabled':'disabled'))
   } finally { compose('down','--volumes') }
 }

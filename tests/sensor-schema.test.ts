@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { sensor, gui } from './stock-schema.ts'
-import { migrationPlan } from '../ops/gui-database.ts'
+import { installationEngine, mariaDefinition, migrationPlan } from '../ops/gui-database.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -52,4 +52,24 @@ test('manual installation creates only the 143 stock GUI tables in dependency or
   assert.equal(bindings,10)
   assert.deepEqual(created,gui)
   assert.deepEqual(readdirSync('ops/migrations').filter(f=>f.endsWith('.sql')),['001-gui.sql'])
+})
+
+test('installation recognizes MySQL 8 and MariaDB versions including the compatibility prefix',()=>{
+  for(const version of ['8.0.28-0ubuntu4','8.4.0','8.0.46']) assert.equal(installationEngine(version),'MySQL')
+  for(const version of ['10.11.20-MariaDB-ubu2204','11.4.14-MariaDB','5.5.5-11.8.10-MariaDB-ubu2404'])
+    assert.equal(installationEngine(version),'MariaDB')
+  for(const version of ['5.7.44','9.0.1','10.11.1','10.6.13-MariaDB','8.0.3-MariaDB','8.bad',''])
+    assert.throws(()=>installationEngine(version),/MySQL 8\.x or MariaDB/)
+})
+
+test('MariaDB resume preserves keys, lengths, signedness and foreign key actions',()=>{
+  const ddl=migrationPlan().find(item=>item.name==='users_sensors')!.statement
+  const expected=mariaDefinition(ddl,'utf8mb3_general_ci','latin1_swedish_ci')
+  assert.match(expected,/`sensor_id` int\(10\) unsigned/)
+  assert.match(expected,/REFERENCES `sensors` \(`id_sensor`\)/)
+  assert.match(expected,/ON DELETE CASCADE/)
+  assert.doesNotMatch(expected,/ON UPDATE RESTRICT/)
+  const chats=mariaDefinition(migrationPlan()[0]!.statement,'utf8mb3_general_ci','latin1_swedish_ci')
+  assert.match(chats,/`name` varchar\(255\) DEFAULT NULL/)
+  assert.match(chats,/COLLATE=utf8mb3_general_ci$/)
 })
